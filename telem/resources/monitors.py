@@ -76,6 +76,9 @@ _SCHEMA_NEEDS_AGENT = "schema needs the agent: leave agent on, or leave schema o
 _SCHEMA_WITH_INPUTS = (
     "schema is for a query monitor; a monitor with inputs sets its fields in inputs.schema."
 )
+_STRICT_WITH_INPUTS = "preset_strict is for a query monitor; a monitor with inputs takes none."
+_STRICT_NEEDS_AGENT = "preset_strict needs the agent: leave agent on, or leave preset_strict out."
+_STRICT_NEEDS_PRESET = "preset_strict needs a preset: send preset, or leave preset_strict out."
 
 
 def _inputs_body(inputs: dict[str, Any] | MonitorInputs) -> dict[str, Any]:
@@ -117,6 +120,7 @@ def _create_body(
     *,
     preset: str | None = None,
     schema: dict[str, Any] | MonitorSchema | None = None,
+    preset_strict: bool | None = False,
     tags: list[str] | None = None,
     fetch_new_results: bool | Mapping[str, Any] | FetchNewResults | None = None,
     default_vertical: str | None = None,
@@ -127,6 +131,16 @@ def _create_body(
         raise ValueError(_SCHEMA_NEEDS_AGENT)
     if schema is not None and inputs is not None:
         raise ValueError(_SCHEMA_WITH_INPUTS)
+    if preset_strict is None:
+        preset_strict = False
+    if not isinstance(preset_strict, bool):
+        raise ValueError("preset_strict must be True or False")
+    if preset_strict and inputs is not None:
+        raise ValueError(_STRICT_WITH_INPUTS)
+    if preset_strict and not agent_on:
+        raise ValueError(_STRICT_NEEDS_AGENT)
+    if preset_strict and preset is None:
+        raise ValueError(_STRICT_NEEDS_PRESET)
     if agent_on and not ttl:
         raise ValueError(_NEEDS_TTL if inputs is None else _NEEDS_TTL_INPUTS)
     options: dict[str, Any] = {}
@@ -154,6 +168,8 @@ def _create_body(
         body["preset"] = preset
     if schema is not None:
         body["schema"] = _schema_body(schema)
+    if preset_strict:
+        body["preset_strict"] = True
     if tags is not None:
         body["tags"] = tags
     if fetch_new_results is not None:
@@ -367,6 +383,7 @@ _ITEM_FIELDS = frozenset(
         "inputs",
         "preset",
         "schema",
+        "preset_strict",
         "tags",
         "fetch_new_results",
         "idempotency_key",
@@ -407,6 +424,7 @@ def _batch_items(items: Sequence[Mapping[str, Any]], default_vertical: str | Non
                 item.get("inputs"),
                 preset=item.get("preset"),
                 schema=item.get("schema"),
+                preset_strict=item.get("preset_strict", False),
                 tags=item.get("tags"),
                 fetch_new_results=item.get("fetch_new_results"),
                 default_vertical=default_vertical,
@@ -610,6 +628,7 @@ class MonitorsResource:
         inputs: dict[str, Any] | MonitorInputs | None = None,
         preset: str | None = None,
         schema: dict[str, Any] | MonitorSchema | None = None,
+        preset_strict: bool = False,
         tags: list[str] | None = None,
         fetch_new_results: bool | Mapping[str, Any] | FetchNewResults | None = None,
         idempotency_key: str | None = None,
@@ -645,8 +664,8 @@ class MonitorsResource:
             preset: The fields every result has: ``"article"`` (``headline``,
                 ``publication``, ``published_at``, ``summary``, ``kind``), ``"person"``,
                 ``"company"`` or ``"listing"``. The agent keeps those fields as they are and
-                may add more. Leave it out and the agent picks the fields from ``query``.
-                It needs the agent and is refused with ``inputs``.
+                may add more (none with ``preset_strict``). Leave it out and the agent picks
+                the fields from ``query``. It needs the agent and is refused with ``inputs``.
             schema: Fields of your own that every result has, kept as you set them: a
                 :class:`~telem.models.MonitorSchema`, or a dict with the router's shape,
                 ``{"attributes": [{"name": ..., "type": ...}, ...]}``, 1 to 20 of them. The
@@ -656,6 +675,11 @@ class MonitorsResource:
                 in ``inputs.schema``. Telem checks the rest and refuses a bad schema with a
                 422 whose ``param`` names the attribute. Read the fields back with
                 :meth:`agent`: yours have ``added_by`` ``"caller"``.
+            preset_strict: ``True`` keeps the agent to the ``preset``'s fields and your
+                ``schema``: it adds none of its own, though it may still change a preset
+                field's ``where``, ``unit`` or ``evidence``. It needs a ``preset`` and the agent,
+                and is refused with ``inputs``, before anything is sent. Chat may still add
+                fields later. Read it back with :meth:`agent` (``preset_strict``).
             tags: Labels of your own, to list the monitor by with ``list(tag=...)``: at
                 most 10. Telem strips and lower-cases each one, which must then be 1 to 32
                 of ``a-z``, ``0-9``, ``-`` and ``_``, starting with a letter or digit, and
@@ -685,8 +709,9 @@ class MonitorsResource:
 
         Raises:
             ValueError: The agent is on and ``ttl`` is missing, ``schema`` is given with
-                ``agent=False`` or with ``inputs``, or ``idempotency_key`` is not valid.
-                Nothing was sent.
+                ``agent=False`` or with ``inputs``, ``preset_strict`` is given without a
+                ``preset``, with ``agent=False`` or with ``inputs``, or is not a bool, or
+                ``idempotency_key`` is not valid. Nothing was sent.
             TelemTimeoutError: The last retry timed out too. The monitor may exist.
         """
         body = _create_body(
@@ -701,6 +726,7 @@ class MonitorsResource:
             inputs,
             preset=preset,
             schema=schema,
+            preset_strict=preset_strict,
             tags=tags,
             fetch_new_results=fetch_new_results,
             default_vertical=self._client.default_vertical,
@@ -729,7 +755,7 @@ class MonitorsResource:
                 ``tags``, ``fetch_new_results``, ``webhook_url``, ``metadata``, ``search``,
                 ``include_domains`` and ``idempotency_key``. Each monitor gets its own key: a new one, or
                 yours. Pass your own keys to send the list again after a restart.
-                A monitor takes ``schema`` too, as in :meth:`create`.
+                A monitor takes ``schema`` and ``preset_strict`` too, as in :meth:`create`.
 
         More than ten monitors go in calls of ten, one after the other. Each call is
         retried as :meth:`create` is, and after a ``502`` or ``504`` too: the call may have
@@ -1205,6 +1231,7 @@ class AsyncMonitorsResource:
         inputs: dict[str, Any] | MonitorInputs | None = None,
         preset: str | None = None,
         schema: dict[str, Any] | MonitorSchema | None = None,
+        preset_strict: bool = False,
         tags: list[str] | None = None,
         fetch_new_results: bool | Mapping[str, Any] | FetchNewResults | None = None,
         idempotency_key: str | None = None,
@@ -1223,6 +1250,7 @@ class AsyncMonitorsResource:
             inputs,
             preset=preset,
             schema=schema,
+            preset_strict=preset_strict,
             tags=tags,
             fetch_new_results=fetch_new_results,
             default_vertical=self._client.default_vertical,

@@ -367,6 +367,9 @@ class AgentDocument(BaseModel):
     #: The plan's ``fetch_new_results``; ``None`` before the first plan, or when the router
     #: does not send it.
     fetch_new_results: FetchNewResults | None = None
+    #: The plan's ``preset_strict``; ``None`` before the first plan, or when the router
+    #: does not send it.
+    preset_strict: bool | None = None
     #: The whole document, as the router sent it.
     raw: dict[str, Any] = Field(default_factory=dict)
 
@@ -381,7 +384,12 @@ class AgentDocument(BaseModel):
             found = FetchNewResults.model_validate(held) if isinstance(held, dict) else None
         except ValidationError:
             found = None
-        return {**data, "fetch_new_results": found}
+        strict = spec.get("preset_strict") if isinstance(spec, dict) else None
+        return {
+            **data,
+            "fetch_new_results": found,
+            "preset_strict": strict if isinstance(strict, bool) else None,
+        }
 
 
 class ChangeSubject(_Tolerant):
