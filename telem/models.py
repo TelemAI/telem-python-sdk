@@ -722,6 +722,53 @@ class CompanyList(_KeepsRaw):
     companies: list[CompanyListRow] = Field(default_factory=list)
 
 
+class MonitorObject(_KeepsRaw):
+    """One object the agent tracks, such as a story: a row of
+    :meth:`~telem.resources.monitors.MonitorsResource.objects`, or the object
+    :meth:`~telem.resources.monitors.MonitorsResource.update_object` answers with. A tick is
+    one run of the agent."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    #: The object's key: pass it to ``update_object``.
+    identity_key: str
+    name: str = ""
+    kind: str = ""
+    #: ``qualified`` (meets the criteria), ``candidate``, ``rejected``, ``age_unclear`` or
+    #: ``unclear``.
+    status: str = ""
+    first_seen_tick: int = 0
+    last_seen_tick: int | None = None
+    qualified_since_tick: int | None = None
+    #: Whether the latest tick saw it.
+    observed: bool = False
+    #: Its values by attribute name, each a dict with ``value``, ``display``, ``quote``,
+    #: ``url`` and ``source`` (``"patch"`` for a value you set).
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    #: Its verdict on each criterion.
+    criteria: dict[str, Any] = Field(default_factory=dict)
+    discovered_via: str | None = None
+    fetched_ever: bool = False
+    #: The pages it was found on.
+    urls: list[str] = Field(default_factory=list)
+    sources: int = 0
+    #: Only from ``update_object``: its state on each tick.
+    history: list[dict[str, Any]] = Field(default_factory=list)
+    #: Only from ``update_object``: the pages its values were read from, with the quotes.
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class MonitorObjectList(_KeepsRaw):
+    """One page of :meth:`~telem.resources.monitors.MonitorsResource.objects`, qualified
+    first."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    #: How many objects match, on every page.
+    total: int = 0
+    objects: list[MonitorObject] = Field(default_factory=list)
+
+
 class WebhookEndpoint(_KeepsRaw):
     """One of the project's webhook endpoints. Its secret is shown only by
     :class:`WebhookEndpointCreated` and :class:`WebhookEndpointRotated`."""

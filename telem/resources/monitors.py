@@ -9,7 +9,10 @@ A monitor created with ``inputs`` watches a list of companies: ``onboarding`` re
 the first read of each company found and ``apply_onboarding`` applies your review of it,
 ``expansions`` lists what the monitor proposes to add (``confirm_expansion``,
 ``revert_expansion``), ``data_map`` says what it collects, and ``companies`` lists its
-companies. ``feedback`` labels a fact of any monitor with an agent."""
+companies. ``feedback`` labels a fact of any monitor with an agent.
+
+A query monitor's agent tracks objects, such as stories: ``objects`` lists them, and
+``update_object`` sets some of an object's values, kept over later runs."""
 
 from __future__ import annotations
 
@@ -48,6 +51,8 @@ from telem.models import (
     Monitor,
     MonitorBatchResult,
     MonitorInputs,
+    MonitorObject,
+    MonitorObjectList,
     MonitorPage,
     MonitorSchema,
     MonitorSchemaAttribute,
@@ -585,6 +590,27 @@ def _expansion_path(monitor_id: str, expansion_id: str, action: str) -> str:
     if not expansion_id:
         raise ValueError("an expansion id is required")
     return _path(monitor_id, f"/agent/expansions/{path_segment(expansion_id)}:{action}")
+
+
+def _object_path(monitor_id: str, identity_key: str) -> str:
+    """The path of one object, its key one encoded segment."""
+    if not identity_key:
+        raise ValueError("an identity key is required")
+    return _path(monitor_id, f"/agent/objects/{path_segment(identity_key)}")
+
+
+def _objects_params(
+    status: str | None, q: str | None, limit: int | None, offset: int | None
+) -> dict[str, Any] | None:
+    return _set_fields({"status": status, "q": q, "limit": limit, "offset": offset}) or None
+
+
+def _object_body(attrs: Mapping[str, Any], source_url: str | None) -> dict[str, Any]:
+    # ``attrs`` goes as given: a None in it is the null that clears a value.
+    body: dict[str, Any] = {"attrs": dict(attrs)}
+    if source_url is not None:
+        body["source_url"] = source_url
+    return body
 
 
 def _status_params(status: str | None) -> dict[str, Any] | None:
@@ -1206,6 +1232,71 @@ class MonitorsResource:
             self._client._get(path, params=_page_params(offset, limit))
         )
 
+    def objects(
+        self,
+        monitor_id: str,
+        *,
+        status: str | None = None,
+        q: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> MonitorObjectList:
+        """One page of the objects the agent tracks, qualified first. Each run carries
+        forward the objects it did not see.
+
+        Args:
+            monitor_id: The monitor id.
+            status: Only objects with this status: ``qualified``, ``candidate``,
+                ``rejected``, ``age_unclear`` or ``unclear``.
+            q: Only objects whose name, key or values have this text.
+            limit: How many objects to return (server default 50, maximum 200).
+            offset: How many objects to skip, for the next page (server default 0).
+
+        Returns:
+            A :class:`MonitorObjectList`. Its ``total`` counts every match.
+        """
+        params = _objects_params(status, q, limit, offset)
+        data = self._client._get(_path(monitor_id, "/agent/objects"), params=params)
+        return MonitorObjectList.model_validate(data)
+
+    def update_object(
+        self,
+        monitor_id: str,
+        identity_key: str,
+        attrs: Mapping[str, Any],
+        *,
+        source_url: str | None = None,
+    ) -> MonitorObject:
+        """Set some of an object's values, such as a story's ``published_at``. A value you
+        set stays over later runs; ``None`` clears it, and the agent's own reading comes
+        back. ``None`` on a value the agent read removes it until a later run reads it
+        again.
+
+        Args:
+            monitor_id: The id of a query monitor.
+            identity_key: The object's ``identity_key``, from :meth:`objects`.
+            attrs: 1 to 50 values by attribute name, each of the attribute's type: a date
+                as ``"YYYY-MM-DD"``, a number, ``True``/``False``, one of an enum's values,
+                or text.
+            source_url: The page you read the values on (``http`` or ``https``).
+
+        Returns:
+            The object as it is now, a :class:`MonitorObject` with ``history`` and
+            ``evidence``.
+
+        Raises:
+            NotFoundError: The monitor, its agent or the object is not in your key's project.
+            APIStatusError: ``422`` (an unknown attribute, one that identifies the object,
+                or a value of the wrong type; ``error.body["error"]["param"]`` names it),
+                or ``409``:
+                ``tick_in_progress`` (the agent is updating the objects: retry after
+                ``retry_after`` seconds), ``monitor_ended`` or ``not_for_engine`` (a
+                monitor created with ``inputs``).
+        """
+        body = _object_body(attrs, source_url)
+        data = self._client._request("PATCH", _object_path(monitor_id, identity_key), body)
+        return MonitorObject.model_validate(data)
+
     def delete(self, monitor_id: str) -> None:
         """Delete a monitor. A repeat deletes what a failed delete left."""
         self._client._request("DELETE", _path(monitor_id))
@@ -1462,6 +1553,33 @@ class AsyncMonitorsResource:
         path = _path(monitor_id, "/agent/companies")
         data = await self._client._get(path, params=_page_params(offset, limit))
         return CompanyList.model_validate(data)
+
+    async def objects(
+        self,
+        monitor_id: str,
+        *,
+        status: str | None = None,
+        q: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> MonitorObjectList:
+        """One page of the agent's objects. See :meth:`MonitorsResource.objects`."""
+        params = _objects_params(status, q, limit, offset)
+        data = await self._client._get(_path(monitor_id, "/agent/objects"), params=params)
+        return MonitorObjectList.model_validate(data)
+
+    async def update_object(
+        self,
+        monitor_id: str,
+        identity_key: str,
+        attrs: Mapping[str, Any],
+        *,
+        source_url: str | None = None,
+    ) -> MonitorObject:
+        """Set some of an object's values. See :meth:`MonitorsResource.update_object`."""
+        body = _object_body(attrs, source_url)
+        path = _object_path(monitor_id, identity_key)
+        return MonitorObject.model_validate(await self._client._request("PATCH", path, body))
 
     async def delete(self, monitor_id: str) -> None:
         """Delete a monitor. A repeat deletes what a failed delete left."""
