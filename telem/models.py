@@ -415,8 +415,10 @@ class ChangeRecord(_Tolerant):
     seq: int
     #: The agent's own name for the change, such as ``new_object`` or ``tick``.
     type: str
-    #: ``entity_added``, ``value_changed``, ``fact_status_changed``, ``alert``, ``run``
-    #: or ``plan_changed``.
+    #: What happened, such as ``entity_added``, ``value_changed`` (a value replaced),
+    #: ``fact_added`` (a value filled in where there was none), ``fact_status_changed``,
+    #: ``alert``, ``run`` or ``plan_changed``. There are other kinds too, and more may
+    #: come: skip one you do not know.
     kind: str
     monitor_id: str
     subject: ChangeSubject = Field(default_factory=ChangeSubject)

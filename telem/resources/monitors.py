@@ -954,9 +954,9 @@ class MonitorsResource:
             since: Start at a time instead of a cursor, and not together with one. A
                 ``datetime`` with no zone is local time. A string needs a zone, such as
                 ``"2026-11-03T09:00:00Z"``.
-            kinds: Only these kinds: ``entity_added``, ``value_changed``,
-                ``fact_status_changed``, ``alert``, ``run`` or ``plan_changed``. Any
-                other name is a ``BadRequestError``; an empty list keeps every kind.
+            kinds: Only these kinds, any the change list has, such as ``["alert", "run"]``
+                or ``["value_changed", "fact_added"]``. A name the change list does not
+                have is a ``BadRequestError``; an empty list keeps every kind.
             limit: How many changes to return at most (server default 200, maximum 500).
 
         Returns:
@@ -964,7 +964,7 @@ class MonitorsResource:
 
         Raises:
             BadRequestError: Both ``cursor`` and ``since`` were sent (``cursor_conflict``),
-                or ``kinds`` names a kind that is not one of the six (``kinds_invalid``).
+                or ``kinds`` names a kind the change list does not have (``kinds_invalid``).
             NotFoundError: The monitor has no agent, or it is not yours.
         """
         params = _changes_params(cursor, since, kinds, limit)
