@@ -154,7 +154,10 @@ SEARCH_SCHEMA: dict[str, Any] = {
                     'general-purpose AI models under the EU AI Act in 2026", "how the amended EU '
                     'AI Act timeline changed the original dates"], not ["EU AI Act GPAI 2026", '
                     '"EU AI Act GPAI deadline"]. Send at most 5 queries in one call; the backend '
-                    "rejects more than 32."
+                    "rejects more than 32. "
+                    "To also search PitchBook, Coresignal or Facebook Marketplace, name it in the "
+                    'query: "PitchBook: <company name>", "Coresignal: <company name or website '
+                    'domain>", "Facebook Marketplace: <what> in <city>" (slow, up to 45 seconds).'
                 ),
             },
             "goal": {
